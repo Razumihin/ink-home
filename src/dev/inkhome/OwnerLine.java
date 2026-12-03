@@ -25,7 +25,14 @@ final class OwnerLine extends LinearLayout {
         setGravity(Gravity.CENTER_VERTICAL);
 
         mark = image();
-        addView(mark, box(26, 0, 14));
+        // Padded so the mark is easy to hit when it opens something; the
+        // margins take the padding back so it sits where it did.
+        int pad = px(14);
+        mark.setPadding(pad, pad, pad, pad);
+        LayoutParams markBox = box(26 + 28, 0, 0);
+        markBox.leftMargin = -pad;
+        markBox.rightMargin = px(14) - pad;
+        addView(mark, markBox);
         name = label();
         addView(name);
         chevron = image();
@@ -34,6 +41,12 @@ final class OwnerLine extends LinearLayout {
         title = label();
         title.setTypeface(fonts.mono);
         addView(title);
+    }
+
+    /** Tapping the mark runs click; holding it runs hold. */
+    void setOnMarkClick(View.OnClickListener click, View.OnLongClickListener hold) {
+        mark.setOnClickListener(click);
+        mark.setOnLongClickListener(hold);
     }
 
     /** whenEmpty is shown in place of the name if there is nothing to show. */
@@ -62,6 +75,10 @@ final class OwnerLine extends LinearLayout {
         ImageView v = new ImageView(getContext());
         v.setScaleType(ImageView.ScaleType.FIT_XY);
         return v;
+    }
+
+    private int px(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
     private LayoutParams box(int sizeDp, int leftDp, int rightDp) {

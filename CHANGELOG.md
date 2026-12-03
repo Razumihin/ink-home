@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Apps frozen by Boox now show in the list, greyed out with "frozen" after the name. Tapping one opens Boox's App Management, where App Freeze can unfreeze it.
+- Tapping the mark on the status line opens Termux. Holding it still opens the personalize screen.
+- Tapping the weekday opens this year's planner notebook in Boox Notes (the notebook called planner.<year>). Needs storage access, asked for on first tap.
+
 ## 1.0.0
 
 First public release.

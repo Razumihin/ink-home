@@ -1,11 +1,13 @@
 package dev.inkhome;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -16,6 +18,7 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -35,6 +38,7 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -58,6 +62,7 @@ public class HomeActivity extends Activity {
 
     private static final int COLUMNS = 3;
     private static final long TAB_REPEAT_MS = 1400;
+    private static final int ASK_STORAGE_FOR_PLANNER = 1;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -179,7 +184,9 @@ public class HomeActivity extends Activity {
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.addView(clock("EEEE", "EEEE", 62, fonts.display, INK));
+        TextClock weekday = clock("EEEE", "EEEE", 62, fonts.display, INK);
+        weekday.setOnClickListener(v -> openPlanner());
+        left.addView(weekday);
         left.addView(clock("d MMMM yyyy", "d MMMM yyyy", 25, fonts.serif, GRAPHITE));
         box.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -254,6 +261,10 @@ public class HomeActivity extends Activity {
         bar.setPadding(dp(58), 0, dp(58), 0);
 
         owner = new OwnerLine(this);
+        owner.setOnMarkClick(v -> openMarkApp(), v -> {
+            startActivity(new Intent(this, PersonalizeActivity.class));
+            return true;
+        });
         bar.addView(owner, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
         uptimeText = text("", 17, fonts.mono, Color.WHITE);
@@ -281,10 +292,12 @@ public class HomeActivity extends Activity {
     private static final class App {
         final String label;
         final ComponentName component;
+        final boolean frozen;
 
-        App(String label, ComponentName component) {
+        App(String label, ComponentName component, boolean frozen) {
             this.label = label;
             this.component = component;
+            this.frozen = frozen;
         }
     }
 
@@ -292,12 +305,22 @@ public class HomeActivity extends Activity {
         PackageManager pm = getPackageManager();
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<App> apps = new ArrayList<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(query, 0)) {
+        // Boox "freezes" apps by disabling them, and a plain query leaves
+        // disabled apps out, so ask for those too.
+        for (ResolveInfo ri : pm.queryIntentActivities(query, PackageManager.MATCH_DISABLED_COMPONENTS)) {
             String pkg = ri.activityInfo.packageName;
             // skip ourselves and the stock launcher, which has its own tile
             if (pkg.equals(getPackageName()) || pkg.equals(HomeRouter.STOCK_MAIN.getPackageName())) continue;
-            apps.add(new App(String.valueOf(ri.loadLabel(pm)).trim(),
-                    new ComponentName(pkg, ri.activityInfo.name)));
+            ComponentName component = new ComponentName(pkg, ri.activityInfo.name);
+            ApplicationInfo ai = ri.activityInfo.applicationInfo;
+            // Frozen means the whole app is disabled. A disabled system app was
+            // switched off on purpose, so it stays out.
+            boolean frozen = !ai.enabled;
+            if (frozen && (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+            // Apps also hide launcher entries of their own (setup screens, debug
+            // tools) by disabling just that activity. Those stay hidden.
+            if (!frozen && !activityEnabled(pm, component, ri.activityInfo.enabled)) continue;
+            apps.add(new App(String.valueOf(ri.loadLabel(pm)).trim(), component, frozen));
         }
         apps.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
 
@@ -311,18 +334,28 @@ public class HomeActivity extends Activity {
             String initial = app.label.isEmpty() ? "?" : app.label.substring(0, 1).toUpperCase();
             cell.addView(icon(new Monogram(initial, fonts.monoBold, dp(1.25f))),
                     sized(dp(32), dp(32), 0, dp(14)));
-            TextView name = text(app.label, 18, fonts.mono, INK);
+            TextView name = text(app.frozen ? app.label + " · frozen" : app.label, 18, fonts.mono,
+                    app.frozen ? GRAPHITE : INK);
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
             cell.addView(name);
 
-            cell.setOnClickListener(v -> open(new Intent(Intent.ACTION_MAIN)
-                    .addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setComponent(app.component)
-                    .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)));
+            cell.setOnClickListener(v -> {
+                if (app.frozen) {
+                    // Only Boox can unfreeze it, and Boox's App info page has no
+                    // Enable button. Its App Freeze list does.
+                    Toast.makeText(this, app.label + " is frozen. Unfreeze it under App Freeze.",
+                            Toast.LENGTH_LONG).show();
+                    open(stockTab("OPEN_APPLICATION_MANAGEMENT"));
+                    return;
+                }
+                open(new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(app.component)
+                        .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            });
             cell.setOnLongClickListener(v -> {
-                open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", app.component.getPackageName(), null)));
+                openAppSettings(app.component.getPackageName());
                 return true;
             });
 
@@ -331,6 +364,18 @@ public class HomeActivity extends Activity {
             lp.width = 0;
             lp.height = dp(62);
             appGrid.addView(cell, lp);
+        }
+    }
+
+    private static boolean activityEnabled(PackageManager pm, ComponentName c, boolean byManifest) {
+        try {
+            switch (pm.getComponentEnabledSetting(c)) {
+                case PackageManager.COMPONENT_ENABLED_STATE_ENABLED: return true;
+                case PackageManager.COMPONENT_ENABLED_STATE_DEFAULT: return byManifest;
+                default: return false;
+            }
+        } catch (IllegalArgumentException e) {
+            return false;
         }
     }
 
@@ -370,6 +415,74 @@ public class HomeActivity extends Activity {
     }
 
     // ---- opening things
+
+    private void openAppSettings(String pkg) {
+        open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", pkg, null)));
+    }
+
+    /** The mark on the status line opens an app of its own, Termux unless changed. */
+    private void openMarkApp() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(prefs.markApp());
+        if (launch == null) {
+            Toast.makeText(this, prefs.markApp() + " isn't installed or is frozen",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        open(launch);
+    }
+
+    /**
+     * Opens this year's planner notebook in Boox Notes: the notebook whose
+     * PDF is called planner.<year>.pdf. Notes keeps each notebook's PDF in
+     * .ksync/document/<notebook id>/resource/content/, so the folder name is
+     * the id Notes needs. Reading that folder needs the storage permission.
+     */
+    private void openPlanner() {
+        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
+                    ASK_STORAGE_FOR_PLANNER);
+            return;
+        }
+        String name = "planner." + Calendar.getInstance().get(Calendar.YEAR);
+        String id = findNotebook(name + ".pdf");
+        if (id == null) {
+            Toast.makeText(this, "No notebook called " + name + " yet", Toast.LENGTH_SHORT).show();
+            open(stockTab("OPEN_NOTE"));
+            return;
+        }
+        try {
+            JSONObject note = new JSONObject().put("documentId", id).put("activeScene", 3);
+            startActivity(new Intent()
+                    .setComponent(new ComponentName("com.onyx.android.note",
+                            "com.onyx.android.note.note.ui.ScribbleActivity"))
+                    .putExtra("OPEN_NOTE_BEAN", note.toString())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            open(stockTab("OPEN_NOTE"));
+        }
+    }
+
+    private static String findNotebook(String pdfName) {
+        File[] docs = new File(Environment.getExternalStorageDirectory(), ".ksync/document").listFiles();
+        if (docs == null) return null;
+        for (File doc : docs) {
+            if (new File(doc, "resource/content/" + pdfName).isFile()) return doc.getName();
+        }
+        return null;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (code != ASK_STORAGE_FOR_PLANNER) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            openPlanner();
+        } else {
+            Toast.makeText(this, "Ink Home needs storage access to find the planner",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
 
     /**
      * Boox's own quick-note action reuses whatever template you picked last.

@@ -29,6 +29,11 @@ final class Prefs {
         }
     }
 
+    /** Package the mark on the status line opens. No screen for it yet. */
+    String markApp() {
+        return store.getString("markApp", "com.termux");
+    }
+
     void save(String name, String title, Glyph.Kind mark) {
         store.edit()
                 .putString("name", name.trim())
