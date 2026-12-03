@@ -34,6 +34,19 @@ final class Prefs {
         return store.getString("markApp", "com.termux");
     }
 
+    /**
+     * The Boox Notes notebook Quick note opens, by its id (the folder name
+     * under .ksync/document). Empty means a new blank note each time.
+     * No screen for it yet.
+     */
+    String quickNoteId() {
+        return store.getString("quickNoteId", "f5c535ee11e3454fa2ce2b5a4cc3ec9f");
+    }
+
+    String quickNoteTitle() {
+        return store.getString("quickNoteTitle", "Quick Notes");
+    }
+
     void save(String name, String title, Glyph.Kind mark) {
         store.edit()
                 .putString("name", name.trim())

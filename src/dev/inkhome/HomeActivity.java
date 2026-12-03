@@ -144,8 +144,8 @@ public class HomeActivity extends Activity {
                         () -> open(stockTab("OPEN_NOTE"))),
                 primary(Glyph.Kind.BOOKS, "Library", "books and PDFs",
                         () -> open(new Intent("com.onyx.action.LIBRARY"))),
-                primary(Glyph.Kind.PEN, "Quick note", "blank page, pen ready",
-                        this::openBlankNote)),
+                primary(Glyph.Kind.PEN, "Quick note", "one notebook, pen ready",
+                        this::openQuickNote)),
                 widthMatch(dp(228)));
         page.addView(rule(), ruleParams(dp(1), 0, 0));
 
@@ -452,15 +452,38 @@ public class HomeActivity extends Activity {
             open(stockTab("OPEN_NOTE"));
             return;
         }
+        if (!openNotebook(id, name)) open(stockTab("OPEN_NOTE"));
+    }
+
+    /**
+     * Quick note goes to one notebook of the owner's, set in Prefs, instead of
+     * a new notebook each time. Without one, or if it has been deleted, it
+     * falls back to a fresh blank note.
+     */
+    private void openQuickNote() {
+        String id = prefs.quickNoteId();
+        boolean gone = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED
+                && !new File(Environment.getExternalStorageDirectory(), ".ksync/document/" + id).isDirectory();
+        if (id.isEmpty() || gone || !openNotebook(id, prefs.quickNoteTitle())) openBlankNote();
+    }
+
+    /** Opens a Boox Notes notebook by id. False if Notes wouldn't take it. */
+    private boolean openNotebook(String id, String title) {
         try {
-            JSONObject note = new JSONObject().put("documentId", id).put("activeScene", 3);
+            // Without a title Notes heads the page "Create notebook".
+            JSONObject note = new JSONObject()
+                    .put("documentId", id)
+                    .put("title", title)
+                    .put("activeScene", 3);
             startActivity(new Intent()
                     .setComponent(new ComponentName("com.onyx.android.note",
                             "com.onyx.android.note.note.ui.ScribbleActivity"))
                     .putExtra("OPEN_NOTE_BEAN", note.toString())
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
         } catch (Exception e) {
-            open(stockTab("OPEN_NOTE"));
+            return false;
         }
     }
 
