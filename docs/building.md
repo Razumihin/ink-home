@@ -8,6 +8,8 @@ The whole build is [`build.sh`](../build.sh), about fifty lines calling the SDK 
 - The Android SDK with one **build-tools** version and one **platform** installed. Android Studio's SDK Manager is the easy way to get both. `sdkmanager "build-tools;35.0.0" "platforms;android-35"` works too.
 - `zip`, which macOS and most Linux systems already have.
 
+With a very new JDK, older build-tools can fail at the `d8` step with a `NullPointerException` in one of the class files. JDK 27 with build-tools 34 does this. Build-tools 37 works, and the script picks the newest one you have installed.
+
 The script looks for the SDK in `$ANDROID_HOME` and falls back to `~/Library/Android/sdk`, the default on macOS. On Linux, set `ANDROID_HOME`. I've only built it on a Mac.
 
 ## Build

@@ -39,6 +39,8 @@ Switching the app off in App Management → App Freeze fixes it for good. Update
 
 ## A blank quick note
 
+In this fork Quick note opens one notebook instead (see the next section). The blank note described here is only the fallback, used when no Quick Notes notebook is set or it has been deleted.
+
 The stock quick-note intent, `com.onyx.intent.action.QUICK_NOTE`, opens a new note on whichever template you last picked. There's no extra that changes that. The template comes from saved state inside the Notes app.
 
 What the stock quick-note screen does next is start the note editor with a description of the note to create, as JSON in a string extra. Ink Home skips the first step and starts the editor itself with a blank background:
@@ -55,6 +57,28 @@ extras:
 Background type `0` is the blank portrait page and `100` the blank landscape one. Notes are allowed to share a title, so two in the same minute don't collide.
 
 If the editor ever refuses this, the code falls back to the stock intent. You'd get the last template again, but the tile would still do something.
+
+## Opening a particular notebook
+
+This fork's Quick note and planner shortcuts start the same editor, but with the id of an existing notebook:
+
+```
+component: com.onyx.android.note/.note.ui.ScribbleActivity
+extras:
+  OPEN_NOTE_BEAN = {"documentId":"<notebook id>","title":"planner.2026","activeScene":3}
+```
+
+That's what the stock launcher sends when you open a notebook from Notes (`activeScene` 3 included). Notes opens it on the page you were last on. Leave out `title` and the editor heads the page "Create notebook", although it does open the right notebook and nothing gets renamed.
+
+The hard part is the id. Notes keeps its notebooks in a private database, but each one also has a folder named after its id under `/sdcard/.ksync/document/`. A notebook made from a PDF keeps that PDF in `resource/content/<title>.pdf`, which is how the weekday finds `planner.<year>`: it looks for the folder that holds `planner.<year>.pdf`. That needs `READ_EXTERNAL_STORAGE`, asked for on the first tap.
+
+A blank notebook has no such file, and its title isn't anywhere an app can read. So the Quick Notes notebook is set by id in `Prefs.java`. The easiest way to find a new notebook's id is to create it and take the newest folder in `.ksync/document/`. Opening a notebook also logs `documentId = <id>` to logcat.
+
+## Frozen apps in the list
+
+A frozen app is a disabled app, and `queryIntentActivities` leaves disabled apps out unless asked with `MATCH_DISABLED_COMPONENTS`. That flag also returns launcher entries apps switch off themselves (setup screens, debug tools such as LeakCanary's "Leaks"), so Ink Home only counts an entry as frozen when the whole app is disabled, and keeps hiding entries whose own activity is disabled. Disabled system apps stay hidden too, because those were switched off on purpose.
+
+Ink Home can't unfreeze anything: enabling another app needs a system permission. Boox's App info screen has no Enable button either, so a frozen entry opens the stock screen with `"action":"OPEN_APPLICATION_MANAGEMENT"`, one tap from App Freeze.
 
 ## Jumping to the Notes tab
 
